@@ -65,3 +65,21 @@ class TestValidate(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRealRunRegressions(unittest.TestCase):
+    """Verbatim failure modes from the 23 Dec 2026 baseline run."""
+
+    def test_float_thousand_dots(self):
+        self.assertEqual(parse_amount(18.0), 18000)
+        self.assertEqual(parse_amount(2.5), 2500)
+        self.assertEqual(parse_amount(111.0), 111000)
+        self.assertEqual(parse_amount(0.0), 0)
+        self.assertEqual(parse_amount(500), 500)
+
+    def test_negative_discount_string(self):
+        self.assertEqual(parse_amount("-5.000"), -5000)
+
+    def test_payment_null_string(self):
+        r = normalise({"store": "X", "items": [], "total": 1, "payment": "null"})
+        self.assertIsNone(r["payment"])

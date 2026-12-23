@@ -7,7 +7,7 @@ Reply with ONLY a JSON object, no other text, in exactly this shape:
  "subtotal": number or null, "tax": number or null, "discount": number or null,
  "total": number or null, "payment": string or null}
 Rules:
-- Amounts are plain numbers in rupiah, no thousand separators, no "Rp".
+- Amounts are plain numbers in rupiah, no thousand separators, no "Rp": write 285000, never 285.000.
 - Copy item names exactly as printed, including abbreviations.
 - qty is how many of that item were bought; amount is the line total.
 - If a value is blurry or cut off, use null. Never guess a number.

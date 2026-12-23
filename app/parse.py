@@ -21,9 +21,16 @@ def parse_amount(value):
     """
     if value is None:
         return None
+    if isinstance(value, float) and value != 0 and abs(value) < 1000:
+        # Real run 23 Dec 2026: model wrote Indonesian thousand dots as
+        # JSON numbers (18.000 -> 18.0, 2.500 -> 2.5). A float amount
+        # under 1000 on a rupiah receipt is thousands, not rupiah.
+        return int(round(value * 1000))
     if isinstance(value, (int, float)):
         return int(round(value))
     s = str(value).strip().lower()
+    sign = -1 if s.startswith("-") else 1
+    s = s.lstrip("+-").strip()
     if not s or s in ("null", "none", "-", "?"):
         return None
     mult = 1
@@ -50,7 +57,7 @@ def parse_amount(value):
         if all(len(p) == 3 for p in parts[1:]):
             s = "".join(parts)  # thousand separators
     try:
-        return int(round(float(s) * mult))
+        return sign * int(round(float(s) * mult))
     except ValueError:
         return None
 
@@ -121,7 +128,9 @@ def normalise(raw):
         "discount": (abs(parse_amount(raw.get("discount")))
                      if parse_amount(raw.get("discount")) is not None else None),
         "total": parse_amount(raw.get("total")),
-        "payment": (str(raw["payment"]).strip() if raw.get("payment") else None),
+        "payment": (str(raw["payment"]).strip()
+                    if raw.get("payment") and str(raw["payment"]).strip().lower()
+                    not in ("null", "none", "-") else None),
     }
 
 
