@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StrukLens — receipts that read themselves, offline</title>
+<style>
+  :root{--bg:#0d1117;--card:#161b22;--line:#2a313c;--txt:#e6edf3;--mut:#8b949e;
+        --acc:#f0b429;--ok:#3fb950;--warn:#d29922;--bad:#f85149}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--txt);
+    font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  header{padding:28px 20px 8px;max-width:1180px;margin:auto}
+  h1{margin:0;font-size:34px;letter-spacing:-.5px} h1 span{color:var(--acc)}
+  .sub{color:var(--mut);max-width:760px}
+  .badge{display:inline-block;border:1px solid var(--line);border-radius:999px;
+    padding:2px 10px;font-size:12px;color:var(--mut);margin-right:6px}
+  main{max-width:1180px;margin:auto;padding:16px 20px 60px;
+    display:grid;grid-template-columns:1fr 1.15fr;gap:18px}
+  @media(max-width:880px){main{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+  .card h2{margin:0 0 12px;font-size:16px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut)}
+  #drop{border:2px dashed var(--line);border-radius:12px;padding:26px;text-align:center;
+    color:var(--mut);cursor:pointer;transition:.15s}
+  #drop.over{border-color:var(--acc);color:var(--txt)}
+  #preview{max-width:100%;border-radius:10px;margin-top:12px;display:none}
+  .samples{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  button{background:#21262d;color:var(--txt);border:1px solid var(--line);
+    border-radius:9px;padding:8px 14px;cursor:pointer;font-size:14px}
+  button:hover{border-color:var(--acc)}
+  button.primary{background:var(--acc);color:#111;border-color:var(--acc);font-weight:700;width:100%;padding:12px;margin-top:12px}
+  button:disabled{opacity:.45;cursor:wait}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th{color:var(--mut);text-align:left;font-weight:600;padding:6px 4px;border-bottom:1px solid var(--line)}
+  td{padding:5px 4px;border-bottom:1px solid #1e242e}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  input.cell{background:transparent;border:1px solid transparent;color:var(--txt);
+    width:100%;padding:3px 5px;border-radius:6px;font:inherit}
+  input.cell:hover,input.cell:focus{border-color:var(--line);background:#0d1117;outline:none}
+  input.cell.corrected{border-color:var(--warn)}
+  .meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+  .meta label{font-size:12px;color:var(--mut);display:block}
+  .flag{background:#2a2107;border:1px solid var(--warn);color:#f5d67b;
+    border-radius:9px;padding:8px 12px;margin:8px 0;font-size:13.5px}
+  .ok{background:#0f2a17;border-color:var(--ok);color:#8fe3a8}
+  .totals{margin-top:10px;font-size:15px}
+  .totals div{display:flex;justify-content:space-between;padding:3px 0}
+  .totals .grand{font-weight:800;font-size:18px;border-top:1px solid var(--line);padding-top:8px}
+  details{margin-top:12px} summary{cursor:pointer;color:var(--mut)}
+  pre{background:#0d1117;border:1px solid var(--line);border-radius:9px;padding:12px;
+    overflow:auto;font-size:12.5px;white-space:pre-wrap}
+  #status{color:var(--mut);margin-top:10px;min-height:22px}
+  .ledger td:first-child{white-space:nowrap}
+  .muted{color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Struk<span>Lens</span></h1>
+  <p class="sub">Photograph a shopping receipt, get a clean expense ledger — read entirely
+  on this device by <b>QVAC VisionPsy2-850M</b>. No cloud, no account: your receipts
+  (and what you spend) never leave the machine. Every number is cross-checked
+  arithmetically; anything that doesn't reconcile is flagged for you to correct,
+  never silently saved.</p>
+  <span class="badge">Track 01 · Everyday apps</span>
+  <span class="badge">VisionPsy2-850M · local GGUF</span>
+  <span class="badge">100% offline</span>
+</header>
+<main>
+  <section class="card">
+    <h2>1 · Receipt photo</h2>
+    <div id="drop">Drop a receipt photo here, or click to choose<br>
+      <span class="muted">JPG / PNG — a phone photo is fine, blurry is OK</span></div>
+    <input type="file" id="file" accept="image/*" hidden>
+    <img id="preview" alt="receipt preview">
+    <div class="samples">
+      <span class="muted" style="align-self:center">Try a sample:</span>
+      <button data-sample="samples/receipt-clean.png">Minimarket (clean)</button>
+      <button data-sample="samples/receipt-warung.png">Warung (faded)</button>
+      <button data-sample="samples/receipt-blurry.png">Blurry + crumpled</button>
+    </div>
+    <button class="primary" id="run" disabled>Read receipt with VisionPsy2</button>
+    <div id="status"></div>
+  </section>
+
+  <section class="card">
+    <h2>2 · Check &amp; correct</h2>
+    <div id="result"><p class="muted">The extracted items will appear here. Edit any cell —
+      corrections are marked and the totals re-check instantly.</p></div>
+    <details id="rawbox" style="display:none">
+      <summary>Raw VisionPsy2 answer (audit trail)</summary>
+      <pre id="raw"></pre>
+    </details>
+  </section>
+
+  <section class="card" style="grid-column:1/-1">
+    <h2>3 · Expense ledger</h2>
+    <div id="ledger"><p class="muted">Saved receipts land here (browser-local storage only).</p></div>
+    <div style="margin-top:12px;display:flex;gap:8px">
+      <button id="csv">Export CSV</button>
+      <button id="clear">Clear ledger</button>
+      <span class="muted" id="ledgersum" style="align-self:center"></span>
+    </div>
+  </section>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+let imgB64=null,imgMime="image/png",current=null;
+const fmt=n=>n==null?"—":"Rp"+Math.round(n).toLocaleString("id-ID");
+
+function setImage(b64,mime){
+  imgB64=b64;imgMime=mime;
+  const p=$("#preview");p.src="data:"+mime+";base64,"+b64;p.style.display="block";
+  $("#run").disabled=false;$("#status").textContent="Ready.";
+}
+$("#drop").onclick=()=>$("#file").click();
+$("#file").onchange=e=>{const f=e.target.files[0];if(!f)return;
+  const r=new FileReader();r.onload=()=>setImage(r.result.split(",")[1],f.type);r.readAsDataURL(f);};
+["dragover","dragleave","drop"].forEach(ev=>$("#drop").addEventListener(ev,e=>{
+  e.preventDefault();$("#drop").classList.toggle("over",ev==="dragover");
+  if(ev==="drop"){const f=e.dataTransfer.files[0];if(!f)return;
+    const r=new FileReader();r.onload=()=>setImage(r.result.split(",")[1],f.type);r.readAsDataURL(f);}}));
+document.querySelectorAll("[data-sample]").forEach(b=>b.onclick=async()=>{
+  const r=await fetch(b.dataset.sample);const blob=await r.blob();
+  const fr=new FileReader();fr.onload=()=>setImage(fr.result.split(",")[1],"image/png");
+  fr.readAsDataURL(blob);});
+
+$("#run").onclick=async()=>{
+  $("#run").disabled=true;$("#status").textContent="VisionPsy2 is reading the receipt locally…";
+  try{
+    const r=await fetch("/api/extract",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({image_base64:imgB64,mime:imgMime})});
+    const data=await r.json();
+    if(!r.ok)throw new Error(data.error||r.status);
+    current=data;render(data);
+    $("#status").textContent=`Done in ${data.latency_s}s on-device`+(data.retried?" (one retry)":"")+".";
+  }catch(e){$("#status").textContent="⚠ "+e.message;}
+  $("#run").disabled=false;
+};
+
+function render(data){
+  const rec=data.receipt;
+  $("#rawbox").style.display="block";$("#raw").textContent=data.raw_model_answer;
+  if(!rec){$("#result").innerHTML='<div class="flag">The model answer could not be parsed. Raw answer below — try a sharper photo.</div>';return;}
+  let h=`<div class="meta">
+    <div><label>Store</label><input class="cell" id="m-store" value="${rec.store??""}"></div>
+    <div><label>Date</label><input class="cell" id="m-date" value="${rec.date??""}"></div></div>`;
+  h+="<table><tr><th>Item</th><th class='num'>Qty</th><th class='num'>Unit</th><th class='num'>Amount</th></tr>";
+  rec.items.forEach((it,i)=>{h+=`<tr>
+    <td><input class="cell" data-i="${i}" data-k="name" value="${it.name.replace(/"/g,"&quot;")}"></td>
+    <td class="num"><input class="cell" style="text-align:right;width:56px" data-i="${i}" data-k="qty" value="${it.qty}"></td>
+    <td class="num"><input class="cell" style="text-align:right;width:96px" data-i="${i}" data-k="unit_price" value="${it.unit_price??""}"></td>
+    <td class="num"><input class="cell" style="text-align:right;width:110px" data-i="${i}" data-k="amount" value="${it.amount??""}"></td></tr>`;});
+  h+="</table><div id='flags'></div><div class='totals' id='totals'></div>";
+  h+='<button class="primary" id="save">Save to ledger</button>';
+  $("#result").innerHTML=h;
+  document.querySelectorAll("input.cell").forEach(inp=>inp.oninput=()=>{
+    inp.classList.add("corrected");syncFromUI();check();});
+  $("#save").onclick=saveLedger;
+  check();
+}
+function num(v){const n=parseFloat(String(v).replace(/[^\d.-]/g,""));return isNaN(n)?null:n;}
+function syncFromUI(){
+  const rec=current.receipt;
+  rec.store=$("#m-store").value||null;rec.date=$("#m-date").value||null;
+  document.querySelectorAll("input[data-i]").forEach(inp=>{
+    const it=rec.items[+inp.dataset.i],k=inp.dataset.k;
+    it[k]=k==="name"?inp.value:num(inp.value);});
+}
+function check(){
+  const rec=current.receipt,flags=[];
+  let sum=0;rec.items.forEach(it=>{if(it.amount!=null)sum+=it.amount;
+    if(it.unit_price!=null&&it.amount!=null&&Math.round(it.qty*it.unit_price)!==it.amount)
+      flags.push(`${it.name}: qty × unit = ${fmt(it.qty*it.unit_price)}, amount reads ${fmt(it.amount)}`);});
+  const expected=sum+(rec.tax||0)-(rec.discount||0);
+  if(rec.total!=null&&expected!==rec.total)
+    flags.push(`Items + tax − discount = ${fmt(expected)}, printed total = ${fmt(rec.total)}`);
+  $("#flags").innerHTML=flags.length
+    ?flags.map(f=>`<div class="flag">⚠ ${f}</div>`).join("")
+    :'<div class="flag ok">✓ All numbers reconcile.</div>';
+  $("#totals").innerHTML=
+    `<div><span>Items</span><span>${fmt(sum)}</span></div>
+     ${rec.tax?`<div><span>Tax</span><span>${fmt(rec.tax)}</span></div>`:""}
+     ${rec.discount?`<div><span>Discount</span><span>−${fmt(rec.discount)}</span></div>`:""}
+     <div class="grand"><span>Total</span><span>${fmt(rec.total??expected)}</span></div>`;
+}
+function ledger(){try{return JSON.parse(localStorage.getItem("struklens")||"[]")}catch{return[]}}
+function saveLedger(){
+  syncFromUI();const rec=current.receipt;
+  const rows=ledger();rows.push({store:rec.store,date:rec.date,total:rec.total,
+    items:rec.items.length,saved:new Date().toISOString()});
+  localStorage.setItem("struklens",JSON.stringify(rows));renderLedger();
+  $("#status").textContent="Saved to ledger.";
+}
+function renderLedger(){
+  const rows=ledger();
+  if(!rows.length){$("#ledger").innerHTML='<p class="muted">Saved receipts land here (browser-local storage only).</p>';$("#ledgersum").textContent="";return;}
+  $("#ledger").innerHTML="<table class='ledger'><tr><th>Date</th><th>Store</th><th class='num'>Items</th><th class='num'>Total</th></tr>"+
+    rows.map(r=>`<tr><td>${r.date??"—"}</td><td>${r.store??"—"}</td><td class="num">${r.items}</td><td class="num">${fmt(r.total)}</td></tr>`).join("")+"</table>";
+  $("#ledgersum").textContent=rows.length+" receipts · "+fmt(rows.reduce((a,r)=>a+(r.total||0),0));
+}
+$("#csv").onclick=()=>{
+  const rows=ledger();if(!rows.length)return;
+  const csv="date,store,items,total_idr\n"+rows.map(r=>
+    [r.date??"",JSON.stringify(r.store??""),r.items,r.total??""].join(",")).join("\n");
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));
+  a.download="struklens-ledger.csv";a.click();};
+$("#clear").onclick=()=>{localStorage.removeItem("struklens");renderLedger();};
+renderLedger();
+</script>
+</body>
+</html>
